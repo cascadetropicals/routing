@@ -308,7 +308,7 @@ function lp_getBoard() {
     feedback: lp_readFeedback(),
     hasKey: !!lp_apiKey(),
     execUrl: lp_webAppUrl(),
-    user: (Session.getActiveUser().getEmail() || 'someone')
+    user: (lp_user_() || 'someone')
   };
 }
 
@@ -440,7 +440,7 @@ function lp_addFeedback(entry) {
   entry = entry || {};
   var sh = lp_feedbackSheet_();
   var idx = lp_feedbackHeaderIndex_(sh);
-  var who = Session.getActiveUser().getEmail() || 'unknown';
+  var who = lp_user_() || 'unknown';
   var when = new Date().toISOString();
   var thumbs = !!entry.thumbsUp;
   var values = {
@@ -508,7 +508,7 @@ function lp_savePlan(byDate, notes, dateOverrides) {
     var ss = lp_ss();
     var sh = ss.getSheetByName(LP_PLAN_SHEET) || ss.insertSheet(LP_PLAN_SHEET);
     sh.clear();
-    var who = Session.getActiveUser().getEmail() || 'unknown';
+    var who = lp_user_() || 'unknown';
     var when = new Date().toISOString();
     var rows = [['date', 'lane', 'seq', 'orderId', 'savedBy', 'savedAt']];
     Object.keys(byDate).forEach(function (date) {
