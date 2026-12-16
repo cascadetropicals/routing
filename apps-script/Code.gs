@@ -189,10 +189,23 @@ function lp_doGet(e) {
       .setTitle('How Outgoing Shipments / Routing works')
       .addMetaTag('viewport', 'width=device-width, initial-scale=1');
   }
-  return HtmlService.createHtmlOutputFromFile('OutgoingShipmentsUI')
-    .setTitle('Outgoing Shipments / Routing')
-    .addMetaTag('viewport', 'width=device-width, initial-scale=1')
-    .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
+  return lp_movedPage_();
+}
+
+/** The board now lives on GitHub Pages. The old Apps Script link only shows this notice (help page above still works). */
+function lp_movedPage_() {
+  var url = 'https://cascadetropicals.github.io/routing/';
+  var html = '<!DOCTYPE html><html><head><base target="_top"><meta charset="utf-8">'
+    + '<style>body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:#F4F6F8;color:#1F2D3A}'
+    + '.c{background:#fff;border:1px solid #D9DEE3;border-radius:12px;padding:28px 24px;max-width:380px;margin:16px;text-align:center}'
+    + 'h1{font-size:20px;margin:0 0 8px}p{font-size:14px;color:#55606B;margin:0 0 18px}'
+    + 'a{display:inline-block;background:#1F5C8B;color:#fff;text-decoration:none;padding:12px 20px;border-radius:8px;font-weight:600}'
+    + '@media(prefers-color-scheme:dark){body{background:#14181C;color:#E8EDF1}.c{background:#1E242A;border-color:#33404B}p{color:#A9B4BE}}</style></head>'
+    + '<body><div class="c"><h1>The board has moved</h1><p>Outgoing Shipments / Routing now lives at a new address. Please use the new link and sign in with your Google account.</p>'
+    + '<a href="' + url + '" target="_top">Open the new board</a></div></body></html>';
+  return HtmlService.createHtmlOutput(html)
+    .setTitle('Outgoing Shipments / Routing has moved')
+    .addMetaTag('viewport', 'width=device-width, initial-scale=1');
 }
 
 /* ------------------------------------------------------------------ */
