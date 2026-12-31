@@ -2505,10 +2505,6 @@ function dayRestrictionConflictFor(o, dateISO) {
 }
 // Flags for the top banner (2026-12-06): a weekday limit in the notes that the order's day breaks, and notes
 // that disagree. Each flag: { kind, text }. "nextDay" is the next date that the order note allows.
-function noteQuote(s) {
-  s = String(s || "").replace(/\s+/g, " ").trim();
-  return s.length > 90 ? s.slice(0, 90) + "…" : s;
-}
 function noteFlags(o, dateISO, todayISO) {
   const out = [];
   if (!o || !dateISO) return out;
@@ -2522,7 +2518,7 @@ function noteFlags(o, dateISO, todayISO) {
     }
     out.push({
       kind: "day",
-      text: (() => {
+      ...(() => {
         const ordHit = !!(o.orderNote && dayRestrictionConflictFor({
           orderNote: o.orderNote
         }, dateISO));
@@ -2531,7 +2527,10 @@ function noteFlags(o, dateISO, todayISO) {
         }, dateISO));
         const who = ordHit ? "Order note" : delHit ? "Delivery note" : "Notes";
         const src = ordHit ? o.orderNote : delHit ? o.deliveryNote : o.deliveryNote || o.orderNote;
-        return `${who} says "${noteQuote(src)}" → ${day}, but it is planned for ${DAY_NAMES_FULL[dowOf(dateISO)]}`;
+        return {
+          short: `${day.charAt(0).toUpperCase()}${day.slice(1)}, planned for ${DAY_NAMES_FULL[dowOf(dateISO)]}`,
+          quote: `${who}: "${String(src || "").replace(/\s+/g, " ").trim()}"`
+        };
       })(),
       which: o.orderNote && dayRestrictionConflictFor({
         orderNote: o.orderNote
@@ -2565,7 +2564,8 @@ function noteFlags(o, dateISO, todayISO) {
     const timesDiffer = a.status === "ok" && b.status === "ok" && (a.start !== b.start || a.end !== b.end);
     if (daysDiffer || timesDiffer) out.push({
       kind: "differ",
-      text: `Order note "${noteQuote(o.orderNote)}" and delivery note "${noteQuote(o.deliveryNote)}" disagree on ${daysDiffer && timesDiffer ? "days and times" : daysDiffer ? "delivery days" : "the time window"}. The order note wins.`,
+      short: `Notes disagree on ${daysDiffer && timesDiffer ? "days and times" : daysDiffer ? "delivery days" : "the time window"}, the order note wins`,
+      quote: `Order note: "${o.orderNote.replace(/\s+/g, " ").trim()}" · Delivery note: "${o.deliveryNote.replace(/\s+/g, " ").trim()}"`,
       which: "both",
       nextDay: null
     });
@@ -4431,52 +4431,13 @@ ${body}`;
       });
     }));
     if (!flagged.length) return null;
-    return React.createElement("div", {
-      className: "px-4 py-3 border-b",
-      style: {
-        borderColor: "#EBC9C0",
-        background: "#FDF3F1"
-      },
-      role: "alert"
-    }, React.createElement("div", {
-      className: "text-base font-bold",
-      style: {
-        color: "#A8301F"
-      }
-    }, `${flagged.length.toLocaleString("en-US")} order${flagged.length === 1 ? "" : "s"} to check: the note and the plan do not match`), flagged.map(x => React.createElement("div", {
-      key: x.key,
-      className: "flex items-center gap-3 text-sm mt-2 flex-wrap",
-      style: {
-        color: "#333"
-      }
-    }, React.createElement("span", {
-      className: "px-2 py-1 rounded text-white font-bold",
-      style: {
-        background: "#C0392B"
-      }
-    }, x.lane.name), React.createElement("span", {
-      className: "font-bold"
-    }, x.o.customer, " #", x.o.num), React.createElement("span", null, x.f.text), x.f.kind === "day" && x.f.nextDay && !locked && React.createElement("button", {
-      onClick: () => requestMoveToDate(x.o.id, x.f.nextDay),
-      title: "Opens the move window so you choose the truck for that day",
-      className: "px-3 py-1.5 border rounded font-medium hover:bg-white",
-      style: {
-        borderColor: C.accent,
-        color: C.accentText
-      }
-    }, `Accept: move to ${fmtDate(x.f.nextDay).toLocaleDateString("en-US", {
-      weekday: "short",
-      month: "short",
-      day: "numeric"
-    })}`), React.createElement("button", {
-      onClick: () => ignoreFlag(x.key),
-      title: "Keep it where it is and hide this warning",
-      className: "px-3 py-1.5 border rounded font-medium hover:bg-white",
-      style: {
-        borderColor: C.border,
-        color: "#555"
-      }
-    }, "Ignore"))));
+    return React.createElement(FlagBox, {
+      key: date,
+      flagged: flagged,
+      locked: locked,
+      onAccept: x => requestMoveToDate(x.o.id, x.f.nextDay),
+      onIgnore: x => ignoreFlag(x.key)
+    });
   })(), React.createElement("div", {
     className: "flex overflow-x-auto",
     style: {
@@ -5708,6 +5669,194 @@ function FeedbackModal({
       color: "#555"
     }
   }, "Cancel"))));
+}
+// "Orders to check" box above the trucks: one line per order. Minimized, only the title line stays, with
+// the number of orders per truck. The browser remembers which warnings were minimized, so the box opens
+// again by itself as soon as there is a warning that was not there before.
+const FLAGS_MIN_KEY = "lpFlagsMinimized";
+function readMinimizedFlags() {
+  try {
+    return JSON.parse(localStorage.getItem(FLAGS_MIN_KEY) || "[]") || [];
+  } catch (e) {
+    return [];
+  }
+}
+function FlagBox({
+  flagged,
+  locked,
+  onAccept,
+  onIgnore
+}) {
+  const [minKeys, setMinKeys] = useState(readMinimizedFlags);
+  const [openKey, setOpenKey] = useState(null); // the row whose full note is shown
+  const minimized = flagged.every(x => minKeys.includes(x.key));
+  const toggle = () => {
+    const keys = flagged.map(x => x.key);
+    const next = (minimized ? minKeys.filter(k => !keys.includes(k)) : minKeys.concat(keys)).slice(-500);
+    setMinKeys(next);
+    try {
+      localStorage.setItem(FLAGS_MIN_KEY, JSON.stringify(next));
+    } catch (e) {}
+  };
+  const perTruck = Object.entries(flagged.reduce((m, x) => ({
+    ...m,
+    [x.lane.name]: (m[x.lane.name] || 0) + 1
+  }), {})).map(([name, n]) => `${name}: ${n.toLocaleString("en-US")}`).join("  ·  ");
+  const small = {
+    padding: "2px 9px",
+    fontSize: 12,
+    lineHeight: "18px",
+    background: "#fff",
+    whiteSpace: "nowrap"
+  };
+  const cut = {
+    overflow: "hidden",
+    textOverflow: "ellipsis",
+    whiteSpace: "nowrap"
+  };
+  return React.createElement("div", {
+    className: "border-b",
+    role: "alert",
+    style: {
+      borderColor: "#EBC9C0",
+      background: "#FDF3F1"
+    }
+  }, React.createElement("button", {
+    onClick: toggle,
+    "aria-expanded": !minimized,
+    title: minimized ? "Show the orders to check" : "Minimize. It opens again by itself when there is a new warning.",
+    style: {
+      display: "flex",
+      alignItems: "center",
+      gap: 8,
+      width: "100%",
+      padding: "5px 16px",
+      textAlign: "left",
+      fontSize: 13
+    }
+  }, React.createElement("span", {
+    className: "font-bold",
+    style: {
+      color: "#A8301F",
+      whiteSpace: "nowrap"
+    }
+  }, `${flagged.length.toLocaleString("en-US")} order${flagged.length === 1 ? "" : "s"} to check`), React.createElement("span", {
+    style: {
+      ...cut,
+      color: "#7a4a42",
+      flex: "1 1 0",
+      minWidth: 0
+    }
+  }, minimized ? perTruck : "The note and the plan do not match"), React.createElement("span", {
+    style: {
+      display: "inline-flex",
+      alignItems: "center",
+      gap: 4,
+      color: "#7a4a42",
+      fontSize: 12,
+      whiteSpace: "nowrap"
+    }
+  }, minimized ? "Show" : "Minimize", React.createElement(ChevronRight, {
+    className: "w-3.5 h-3.5",
+    style: {
+      transform: minimized ? "rotate(90deg)" : "rotate(-90deg)"
+    }
+  }))), !minimized && React.createElement("div", {
+    style: {
+      maxHeight: 212,
+      overflowY: "auto",
+      paddingBottom: 4
+    }
+  }, flagged.map(x => {
+    const open = openKey === x.key;
+    return React.createElement("div", {
+      key: x.key,
+      style: {
+        display: "flex",
+        flexWrap: "wrap",
+        alignItems: open ? "flex-start" : "center",
+        columnGap: 10,
+        rowGap: 2,
+        padding: "3px 16px",
+        borderTop: "1px solid #F5E1DB",
+        fontSize: 13,
+        color: "#333"
+      }
+    }, React.createElement("span", {
+      className: "rounded text-white font-bold",
+      style: {
+        background: "#C0392B",
+        fontSize: 11,
+        lineHeight: "18px",
+        padding: "0 6px",
+        flex: "none"
+      }
+    }, x.lane.name), React.createElement("span", {
+      className: "font-bold",
+      style: {
+        display: "flex",
+        gap: 5,
+        flex: "0 1 290px",
+        minWidth: 0
+      }
+    }, React.createElement("span", {
+      style: cut,
+      title: x.o.customer
+    }, x.o.customer), React.createElement("span", {
+      style: {
+        flex: "none",
+        fontWeight: 400,
+        color: "#777"
+      }
+    }, "#", x.o.num)), React.createElement("button", {
+      onClick: () => setOpenKey(open ? null : x.key),
+      title: open ? "Click to show less" : x.f.quote,
+      "aria-expanded": open,
+      style: {
+        ...(open ? {
+          whiteSpace: "normal",
+          overflowWrap: "anywhere"
+        } : cut),
+        flex: "1 1 280px",
+        minWidth: 0,
+        textAlign: "left"
+      }
+    }, x.f.short, React.createElement("span", {
+      style: {
+        color: "#8a7a76",
+        marginLeft: 8
+      }
+    }, x.f.quote)), React.createElement("span", {
+      style: {
+        display: "flex",
+        gap: 6,
+        flex: "none",
+        marginLeft: "auto"
+      }
+    }, x.f.kind === "day" && x.f.nextDay && !locked && React.createElement("button", {
+      onClick: () => onAccept(x),
+      title: "Opens the move window so you choose the truck for that day",
+      className: "border rounded font-medium",
+      style: {
+        ...small,
+        borderColor: C.accent,
+        color: C.accentText
+      }
+    }, `Move to ${fmtDate(x.f.nextDay).toLocaleDateString("en-US", {
+      weekday: "short",
+      month: "short",
+      day: "numeric"
+    })}`), React.createElement("button", {
+      onClick: () => onIgnore(x),
+      title: "Keep it where it is and hide this warning",
+      className: "border rounded font-medium",
+      style: {
+        ...small,
+        borderColor: C.border,
+        color: "#555"
+      }
+    }, "Ignore")));
+  })));
 }
 function MoveTruckModal({
   pendingMove,
