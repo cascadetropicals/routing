@@ -828,8 +828,10 @@ const shiftISO = (iso, n) => {
   d.setUTCDate(d.getUTCDate() + n);
   return d.toISOString().slice(0, 10);
 };
+// Column names are matched without looking at upper/lower case: the sheet says "Delivery Type", COL says "delivery type".
+const lowerKeys = row => Object.fromEntries(Object.entries(row).map(([k, v]) => [k.trim().toLowerCase(), v]));
 function buildOrders(rows) {
-  return rows.map((r, i) => {
+  return rows.map(lowerKeys).map((r, i) => {
     const rawDate = String(r[COL.date] || "").trim();
     const state = String(r[COL.state] || "").trim().toUpperCase();
     const {
@@ -880,9 +882,11 @@ function buildOrders(rows) {
     };
   }).filter(o => o.num || o.customer !== "(no name)");
 }
+const hasTruck = o => !!o.truckRaw && o.truckRaw !== "-";
 function initialLane(o) {
   if (o.backlog || !o.date) return "backlog";
-  if (o.pickup || !o.truckRaw || o.truckRaw === "-") return "pickups";
+  // "pickups" is the old id of the "No truck yet" column; kept so saved boards still load.
+  if (!hasTruck(o)) return "pickups";
   return "truck:" + o.truckRaw;
 }
 function weekOf(iso) {
@@ -2965,6 +2969,7 @@ function OutgoingShipments() {
   // refresh instead of being silently reconciled back to the ERP's own date. A manual move always
   // wins over a later ERP change to the same order; it only changes if moved again here.
   const [dateOverrides, setDateOverrides] = useState({});
+  const [savedOnTruck, setSavedOnTruck] = useState(new Set()); // order ids somebody already put on a truck
   const [pool, setPool] = useState([]);
   const [dragId, setDragId] = useState(null);
   const [drop, setDrop] = useState(null);
@@ -3080,6 +3085,7 @@ function OutgoingShipments() {
     setStatus(x => x === "ok" ? "ok" : "loading");
     try {
       const b = await gs("lp_getBoard");
+      setSavedOnTruck(new Set(Object.values(b.plan && b.plan.byDate || {}).flatMap(lanes => Object.entries(lanes).filter(([lid]) => lid.startsWith("truck:")).flatMap(([, ids]) => ids))));
       setRows(b.rows);
       setMeta({
         exported: b.exported,
@@ -3177,7 +3183,10 @@ function OutgoingShipments() {
       } : o;
     });
   }, [rows, dateOverrides, forceUnlock, todayISO]);
-  const orders = useMemo(() => allOrders.filter(o => !(isFedex(o.truckRaw) || isFedex(o.region))), [allOrders]);
+  // Delivery orders only: FedEx, walk-in and pick-up orders are left off the board. Exception: a pick-up or
+  // walk-in that is on a truck stays, because a driver really goes there. On a truck = the ERP put it there
+  // (e.g. CT Greenhouses) or somebody dragged it there and it is in the saved plan.
+  const orders = useMemo(() => allOrders.filter(o => !(isFedex(o.truckRaw) || isFedex(o.region)) && (!(o.walkin || o.pickup) || hasTruck(o) || savedOnTruck.has(o.id))), [allOrders, savedOnTruck]);
   const orderById = useMemo(() => Object.fromEntries(orders.map(o => [o.id, o])), [orders]);
   const dates = useMemo(() => Array.from(new Set(orders.map(o => o.date).filter(Boolean))).sort(), [orders]);
   // Shared by "Build Route"/"Add times" and "Open in Maps": works out, from data already
@@ -3338,7 +3347,7 @@ function OutgoingShipments() {
       capacity: capOf(c)
     })), {
       id: "pickups",
-      name: "Pick Ups",
+      name: "No truck yet",
       kind: "pickup",
       capacity: DEFAULT_CAPACITY
     }];
@@ -4441,7 +4450,7 @@ ${body}`;
       borderTop: `1px solid ${C.borderLight}`,
       alignItems: "flex-start"
     }
-  }, lanes.map(lane => {
+  }, lanes.filter(l => l.kind !== "pickup" || stopsIn(idsOf(l.id)).length).map(lane => {
     const isPool = lane.kind === "pool",
       isTruck = lane.kind === "truck";
     const stops = stopsIn(idsOf(lane.id));
