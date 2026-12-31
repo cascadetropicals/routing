@@ -1129,7 +1129,7 @@ function lp_helpHtml() {
   + '<li>It saves by itself. There is no save button.</li>'
   + '<li>Orders are based on current ERP data.</li>'
   + '</ul>'
-  + '<p class="foot">* Walk-ins and FedEx orders are excluded.</p>'
+  + '<p class="foot">* Only delivery orders are shown. Pick-ups, walk-ins and FedEx orders are left out, unless they are already on a truck.</p>'
 
   + '<div class="links">'
   +   (board ? '<a class="p" href="' + board + '">Open the board</a>' : '')
