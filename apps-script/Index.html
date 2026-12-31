@@ -3070,7 +3070,11 @@ function OutgoingShipments() {
       return moved && moved !== o.date ? {
         ...o,
         date: moved,
-        movedFrom: o.date
+        movedFrom: o.date,
+        // It left its old truck, so the old driver and overnight label no longer apply (see laneOrders).
+        driver: "",
+        overnight: false,
+        overnightDay: 1
       } : o;
     });
   }, [rows, dateOverrides, forceUnlock, todayISO]);
@@ -3080,6 +3084,19 @@ function OutgoingShipments() {
   const orders = useMemo(() => allOrders.filter(o => !(isFedex(o.truckRaw) || isFedex(o.region)) && (!(o.walkin || o.pickup) || hasTruck(o) || savedOnTruck.has(o.id))), [allOrders, savedOnTruck]);
   const orderById = useMemo(() => Object.fromEntries(orders.map(o => [o.id, o])), [orders]);
   const dates = useMemo(() => Array.from(new Set(orders.map(o => o.date).filter(Boolean))).sort(), [orders]);
+  // Orders of one truck column. An order that was moved here from another day, or added from Unallocated,
+  // has no driver / overnight day of its own: on an overnight truck it takes those of the truck.
+  const laneOrders = useCallback(ids => {
+    const list = (ids || []).map(id => orderById[id]).filter(Boolean);
+    const guest = o => !!o.movedFrom || o.backlog;
+    const host = list.find(o => o.overnight && !guest(o));
+    return host ? list.map(o => guest(o) ? {
+      ...o,
+      driver: host.driver,
+      overnight: true,
+      overnightDay: host.overnightDay
+    } : o) : list;
+  }, [orderById]);
   // Shared by "Build Route"/"Add times" and "Open in Maps": works out, from data already
   // loaded for every date, whether this lane's overnight leg is the FINAL day of the trip
   // (only checks the single adjacent calendar day — overnight routes only ever run 2 days)
@@ -3106,7 +3123,7 @@ function OutgoingShipments() {
       laterLegDate = laterLeg ? laterLeg.date : null;
       if (days[0] > 1) {
         const prevDateISO = shiftISO(date, -1);
-        const list = ((byDate[prevDateISO] && byDate[prevDateISO][laneId]) || []).map(id => orderById[id]).filter(Boolean);
+        const list = laneOrders(byDate[prevDateISO] && byDate[prevDateISO][laneId]);
         if (list.some(o => o.overnight && driverFamilyOf(o.driver) === driverFamily)) {
           prevDayLastStop = list[list.length - 1];
         }
@@ -3118,7 +3135,7 @@ function OutgoingShipments() {
       laterLegDate,
       prevDayLastStop
     };
-  }, [date, orders, byDate, orderById]);
+  }, [date, orders, byDate, laneOrders]);
   // Badge shown at the top of each truck column ("16.8h · 2 days"). For a normal truck this is
   // just a depot round trip. For an overnight leg, computing that same round trip on ONLY the
   // stops visible on THIS board is wrong on both ends — a Day-1 leg doesn't really drive back to
@@ -3146,7 +3163,7 @@ function OutgoingShipments() {
     };
     if (thisIsDay1) {
       if (info.isFinalDay || !info.laterLegDate) return fallback; // no linked Day 2 found — treat as a normal single day
-      const list = ((byDate[info.laterLegDate] && byDate[info.laterLegDate][laneId]) || []).map(id => orderById[id]).filter(Boolean);
+      const list = laneOrders(byDate[info.laterLegDate] && byDate[info.laterLegDate][laneId]);
       const day2Stops = list.filter(o => o.overnight && driverFamilyOf(o.driver) === driverFamily);
       if (!day2Stops.length) return fallback;
       return {
@@ -3156,7 +3173,7 @@ function OutgoingShipments() {
     } else {
       if (!info.prevDayLastStop) return fallback;
       const prevDateISO = shiftISO(date, -1);
-      const list = ((byDate[prevDateISO] && byDate[prevDateISO][laneId]) || []).map(id => orderById[id]).filter(Boolean);
+      const list = laneOrders(byDate[prevDateISO] && byDate[prevDateISO][laneId]);
       const day1Stops = list.filter(o => o.overnight && driverFamilyOf(o.driver) === driverFamily);
       if (!day1Stops.length) return fallback;
       return {
@@ -3424,18 +3441,21 @@ function OutgoingShipments() {
       [date]: nd
     });
   }
-  // Orders on an overnight run are linked to whatever sits on the adjacent calendar day purely by
-  // matching driver name + date (see overnightLegInfo) — moving just one leg to some other day would
-  // silently break that pairing (or worse, mis-pair it with an unrelated truck). Backlog orders have
-  // no real ship date to begin with. Both are excluded from "move to a different day" for now.
-  const canMoveToOtherDate = o => !!o && !o.overnight && !o.backlog && !!o.date;
+  // Every order that is on this day's board can go to another day, also from an overnight truck and also
+  // after a route was built. A moved order drops its old driver / overnight label (see allOrders), so it
+  // can't pair up with the wrong overnight run. An order still in Unallocated has no day to move from.
+  const canMoveToOtherDate = o => !!o && Object.values(day).some(ids => ids.includes(o.id));
   // Moving to a different day only figures out WHERE it's coming from here (the source lane, so it
   // can be removed) and then opens MoveTruckModal to ask which truck it should land on for the
   // target day — it does NOT assume the same truck runs that day too. See commitMove below.
   function requestMoveToDate(orderId, targetDate) {
     if (locked) return;
     const o = orderById[orderId];
-    if (!canMoveToOtherDate(o) || !targetDate || targetDate === o.date || targetDate < todayISO) return;
+    if (!canMoveToOtherDate(o) || !targetDate || targetDate === date || targetDate < todayISO) return;
+    if (o.backlog && !dates.includes(targetDate)) {
+      window.alert("This order has no ship date in the ERP, so it can only go to a day that already has orders. Pick another day, or set the ship date in the ERP.");
+      return;
+    }
     let fromLane = null;
     Object.entries(day).forEach(([lid, ids]) => {
       if (ids.includes(orderId)) fromLane = lid;
@@ -3480,10 +3500,23 @@ function OutgoingShipments() {
         [targetDate]: dst
       };
     });
-    setDateOverrides(d => ({
+    // An unallocated order has no ship date to override; its place on the board is what counts.
+    if (!o.backlog) setDateOverrides(d => ({
       ...d,
       [orderId]: targetDate
     }));
+    // A route that was already built for either truck no longer matches: drop its times and route sheet.
+    setRoutes(r => {
+      const n = { ...r };
+      [[fromDate, fromLane, "moved to another day"], [targetDate, toLane, "added from another day"]].forEach(([d, l, what]) => {
+        const k = `${d}|${l}`;
+        if (n[k]) n[k] = {
+          state: "changed",
+          note: `${o.customer} (#${o.num}) was ${what}, so the old times were removed. Press Build Route or Add times again.`
+        };
+      });
+      return n;
+    });
     setPendingMove(null);
   }
   function rebalance() {
@@ -3549,7 +3582,7 @@ function OutgoingShipments() {
   }
   async function buildRoute(lane, mode = "optimise") {
     const timeOnly = mode === "time";
-    const stops = stopsIn(idsOf(lane.id));
+    const stops = laneOrders(idsOf(lane.id));
     if (!stops.length) return;
     const routeNote = noteFor(lane.id).trim();
     pushHistory(`${timeOnly ? "Add times on" : "Build Route on"} ${lane.name}`);
@@ -4185,7 +4218,7 @@ ${body}`;
       on = iso === date;
     const n = orders.filter(o => o.date === iso).length;
     const dragOrder = dragId ? orderById[dragId] : null;
-    const dropValid = canMoveToOtherDate(dragOrder) && iso !== dragOrder.date && iso >= todayISO;
+    const dropValid = canMoveToOtherDate(dragOrder) && iso !== date && iso >= todayISO;
     const dropHover = dropValid && dateDragOver === iso;
     return React.createElement("button", {
       key: iso,
@@ -4205,7 +4238,7 @@ ${body}`;
         weekday: "long",
         month: "long",
         day: "numeric"
-      })}` : "This order can't be moved here (overnight routes and unscheduled orders can't be dragged between days)" : `Show the board for ${d.toLocaleDateString("en-US", {
+      })}` : "This order can't be moved here (it is already on this day, the day is over, or it is not on a truck yet)" : `Show the board for ${d.toLocaleDateString("en-US", {
         weekday: "long",
         month: "long",
         day: "numeric"
@@ -4344,7 +4377,7 @@ ${body}`;
   }, lanes.filter(l => l.kind !== "pickup" || stopsIn(idsOf(l.id)).length).map(lane => {
     const isPool = lane.kind === "pool",
       isTruck = lane.kind === "truck";
-    const stops = stopsIn(idsOf(lane.id));
+    const stops = laneOrders(idsOf(lane.id));
     const shown = isPool ? stops.filter(o => (allWeeks || o.week === wk) && (!q || `${o.customer} ${o.city} ${o.region} ${o.num}`.toLowerCase().includes(q.toLowerCase()))) : stops;
     const laneDays = [...new Set(stops.map(o => o.overnightDay || 1))];
     const laneIsOvernight = laneDays.length > 1 || stops.some(o => o.overnight);
@@ -4608,7 +4641,7 @@ ${body}`;
     }), "Maps ", i + 1))), rt?.note && React.createElement("div", {
       className: "text-[11px]",
       style: {
-        color: rt.state === "error" ? C.red : "#999"
+        color: rt.state === "error" || rt.state === "changed" ? C.red : "#999"
       }
     }, rt.note), rt?.violations?.length > 0 && React.createElement("div", {
       className: "text-[11px] font-medium mt-1",
@@ -4902,7 +4935,7 @@ function OrderCard({
   const flagWhich = !flagged ? "" : flags.every(f => f.which === "order") ? "order note" : flags.every(f => f.which === "delivery") ? "delivery note" : "both notes";
   const notes = [o.orderNote, o.deliveryNote].filter(Boolean).join(" · ");
   const notesDiffer = !!(o.orderNote && o.deliveryNote && o.orderNote.trim().toLowerCase() !== o.deliveryNote.trim().toLowerCase());
-  const hint = (locked ? `ALREADY DELIVERED\n` + `\n` + `This day can't be changed.\n` + `Pick today or a later date to move orders.` : isTruck ? `STOP ${i + 1} OF ${total}  ·  ${lane.name}\n` + `\n` + `Drag this card…\n` + `• onto another truck\n` + `    moves the order to that truck\n` + `• up or down in this column\n` + `    changes when it is delivered on the run\n` + `• back to Unallocated\n` + `    takes it off ${lane.name} altogether` : lane.kind === "pool" ? `NOT ON A TRUCK YET\n` + `\n` + `Drag this card…\n` + `• onto a truck\n` + `    puts the order on that truck's run\n` + `• between two cards\n` + `    sets where it falls in that route` : `PICK-UP  ·  NO TRUCK NEEDED\n` + `\n` + `The customer collects this one.\n` + `Drag it onto a truck only if you end up delivering it.`) + (canMoveDate ? `\n• onto a date tab up top\n    moves it to that day instead` : "");
+  const hint = (locked ? `ALREADY DELIVERED\n` + `\n` + `This day can't be changed.\n` + `Pick today or a later date to move orders.` : isTruck ? `STOP ${i + 1} OF ${total}  ·  ${lane.name}\n` + `\n` + `Drag this card…\n` + `• onto another truck\n` + `    moves the order to that truck\n` + `• up or down in this column\n` + `    changes when it is delivered on the run\n` + `• back to Unallocated\n` + `    takes it off ${lane.name} altogether` : lane.kind === "pool" ? `NOT ON A TRUCK YET\n` + `\n` + `Drag this card…\n` + `• onto a truck\n` + `    puts the order on that truck's run\n` + `• between two cards\n` + `    sets where it falls in that route` : `NO TRUCK YET\n` + `\n` + `This delivery has a ship date but no truck.\n` + `Drag it onto a truck to plan it.`) + (canMoveDate ? `\n• onto a date tab up top\n    moves it to that day instead` : "");
   return React.createElement("div", {
     draggable: !locked,
     onDragStart: locked ? undefined : onDragStart,
@@ -5639,7 +5672,12 @@ function MoveTruckModal({
     style: {
       color: C.muted
     }
-  }, "Defaulted to ", laneNameOf(pendingMove.fromLane), " — the truck it's on today. Change it if that truck doesn't run this day."), isToday && React.createElement("div", {
+  }, "Defaulted to ", laneNameOf(pendingMove.fromLane), " — the truck it's on today. Change it if that truck doesn't run this day."), order.overnight && React.createElement("p", {
+    className: "text-sm mt-3",
+    style: {
+      color: "#555"
+    }
+  }, "This order is on an overnight run. Only this order moves; the rest of the run stays as it is."), isToday && React.createElement("div", {
     className: "text-sm",
     style: {
       marginTop: 12,
