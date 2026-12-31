@@ -12,6 +12,9 @@
   #lp-login .err{color:#A8301F;font-size:14px;margin-top:14px;font-weight:600}
   #lp-who{position:fixed;left:8px;bottom:6px;z-index:2147482000;font:11px system-ui,sans-serif;color:#6B7580;background:rgba(255,255,255,.85);padding:1px 6px;border-radius:4px}
   #lp-who a{color:#1F5C8B;cursor:pointer;text-decoration:underline}
+  #lp-who-slot #lp-who{position:static;display:flex;gap:6px;align-items:center;background:none;color:rgba(255,255,255,.85);padding:0;font-size:12px;white-space:nowrap}
+  #lp-who-slot #lp-who span{max-width:120px;overflow:hidden;text-overflow:ellipsis}
+  #lp-who-slot #lp-who a{color:#fff}
   @media (prefers-color-scheme: dark){#lp-login{background:#14181C}#lp-login .card{background:#1E242A;border-color:#33404B}#lp-login h1{color:#E8EDF1}#lp-login p{color:#A9B4BE}#lp-who{background:rgba(30,36,42,.85);color:#A9B4BE}#lp-who a{color:#7DB6E8}}
 </style>
 <script>
@@ -30,9 +33,9 @@
   function whoBar() {
     var old = document.getElementById("lp-who"); if (old) old.remove();
     if (!valid()) return;
-    var b = el("div"); b.id = "lp-who"; b.appendChild(document.createTextNode("Signed in as " + session.email + " · "));
+    var b = el("div"); b.id = "lp-who"; b.title = "Signed in as " + session.email; b.appendChild(el("span", "", session.email.split("@")[0])); b.appendChild(document.createTextNode(" "));
     var a = el("a", "", "Sign out"); a.onclick = function () { save(null); location.reload(); }; b.appendChild(a);
-    document.body.appendChild(b);
+    (document.getElementById("lp-who-slot") || document.body).appendChild(b);
   }
   function flush() { var w = waiters; waiters = []; w.forEach(function (f) { f(); }); }
 
@@ -270,13 +273,17 @@ const C = {
   accent: "#1F5C8B",
   accentDark: "#17496E",
   accentText: "#17496E",
-  border: "#DDDDDD",
-  borderLight: "#E8E8E8",
-  text: "#333333",
-  muted: "#777777",
-  chip: "#EEEEEE",
-  band: "#F5F5F5",
-  red: "#D9534F",
+  bar: "#17496E", // top bar
+  tint: "#E8F0F7", // light accent
+  border: "#CFD6DC",
+  borderLight: "#E1E6EA",
+  text: "#1F2937",
+  muted: "#5B6671",
+  chip: "#EBEEF1",
+  band: "#F3F5F7",
+  page: "#E3E8EC", // behind the columns
+  lane: "#F6F8F9", // a column
+  red: "#C0392B",
   purple: "#A9622B"
 };
 const EXPORT_TZ = "America/Los_Angeles";
@@ -882,6 +889,22 @@ function buildOrders(rows) {
     };
   }).filter(o => o.num || o.customer !== "(no name)");
 }
+// "9:00:00" or "13:30" from the ERP -> "9:00 AM" / "1:30 PM"
+const showClock = s => {
+  const m = /^(\d{1,2}):(\d{2})(?::\d{2})?\s*([AaPp][Mm])?/.exec(String(s || "").trim());
+  if (!m) return String(s || "");
+  if (m[3]) return `${+m[1]}:${m[2]} ${m[3].toUpperCase()}`;
+  return `${(+m[1] + 11) % 12 + 1}:${m[2]} ${+m[1] < 12 ? "AM" : "PM"}`;
+};
+// Look of the small buttons in a truck column.
+const laneBtn = {
+  padding: "4px 6px",
+  border: `1px solid ${C.border}`,
+  background: "#fff",
+  color: "#374151",
+  whiteSpace: "nowrap",
+  minHeight: 28
+};
 const hasTruck = o => !!o.truckRaw && o.truckRaw !== "-";
 function initialLane(o) {
   if (o.backlog || !o.date) return "backlog";
@@ -3846,7 +3869,7 @@ function OutgoingShipments() {
           customer: o.customer,
           address: o.address,
           time: timesMap && timesMap[o.id] || "",
-          finished: o.finishedTime ? String(o.finishedTime).slice(0, 5) : ""
+          finished: o.finishedTime ? showClock(o.finishedTime) : ""
         });
       });
       return grouped.map(g => ({
@@ -4141,17 +4164,22 @@ ${body}`;
   }, React.createElement("div", {
     className: "px-4 py-2 border-b flex items-center gap-3 flex-none",
     style: {
-      borderColor: C.borderLight
+      flexWrap: "wrap",
+      background: C.bar,
+      borderColor: C.bar,
+      color: "#fff"
     }
   }, React.createElement("h1", {
-    className: "text-lg font-medium",
+    className: "text-lg font-bold",
     style: {
-      color: "#3a3a3a"
+      color: "#fff",
+      whiteSpace: "nowrap"
     }
   }, "Outgoing Shipments / Routing"), React.createElement("div", {
-    className: "ml-auto flex items-center gap-2 text-xs",
+    className: "ml-auto flex items-center gap-2 text-xs flex-wrap",
     style: {
-      color: C.muted
+      color: "rgba(255,255,255,.85)",
+      whiteSpace: "nowrap"
     }
   }, React.createElement("span", null, (() => {
     const when = parseExported(meta.exported);
@@ -4162,38 +4190,42 @@ ${body}`;
     const stale = inWindow && mins > EXPORT_STALE_MIN;
     return React.createElement(React.Fragment, null, React.createElement("span", {
       style: stale ? {
-        color: C.red,
+        color: "#FFC9BF",
         fontWeight: 500
       } : null,
       title: `Exported ${pacificStamp(when)} — ${agoText(mins)}.\n` + `The ERP export runs every 30 minutes between ${EXPORT_WINDOW_START}am and ${EXPORT_WINDOW_END - 12}pm Pacific.\n` + (stale ? `Nothing new for over ${EXPORT_STALE_MIN} minutes during that window, so at least one run was missed.` : inWindow ? "Up to date." : "Outside the export window, so an older stamp is expected.")
     }, "exported ", agoText(mins)));
   })(), pastDay && (forceUnlock ? React.createElement(React.Fragment, null, " · ", React.createElement("span", {
     style: {
-      color: C.red,
+      color: "#FFC9BF",
       fontWeight: 700
     },
     title: "This day already shipped. It's unlocked for testing only — anything you change or rebuild here does NOT reflect what actually went out. Click \"Testing past day\" to relock it when you're done."
   }, "⚠ TEST MODE — editing delivered data")) : React.createElement(React.Fragment, null, " · ", React.createElement("span", {
     style: {
-      color: "#8A6D1F",
+      color: "#FFE3A3",
       fontWeight: 500
     },
     title: "Orders on past days have already gone out, so the board is read-only. Pick today or a later date to make changes."
   }, "delivered — read-only"))), saveState === "saving" && React.createElement(React.Fragment, null, " · saving…"), saveState === "error" && React.createElement("span", {
     style: {
-      color: C.red
+      color: "#FFC9BF"
     }
   }, " · save failed"), errMsg && React.createElement("span", {
     style: {
-      color: C.red
+      color: "#FFC9BF"
     }
   }, " · ", errMsg)), React.createElement("button", {
     onClick: undo,
     disabled: !history.past.length,
     title: history.past.length ? `Undo: ${history.past[history.past.length - 1].label}` : "Nothing to undo yet",
-    className: "px-2 py-1 border rounded hover:bg-gray-50 disabled:opacity-30 disabled:hover:bg-transparent",
+    className: "px-2 py-1 border rounded hover:opacity-90 disabled:opacity-30 ",
     style: {
-      borderColor: C.border
+      padding: "4px 9px",
+      whiteSpace: "nowrap",
+      borderColor: "rgba(255,255,255,.35)",
+      background: "rgba(255,255,255,.12)",
+      color: "#fff"
     }
   }, React.createElement(Undo2, {
     className: "w-3.5 h-3.5"
@@ -4201,31 +4233,43 @@ ${body}`;
     onClick: redo,
     disabled: !history.future.length,
     title: history.future.length ? `Redo: ${history.future[0].label}` : "Nothing to redo",
-    className: "px-2 py-1 border rounded hover:bg-gray-50 disabled:opacity-30 disabled:hover:bg-transparent",
+    className: "px-2 py-1 border rounded hover:opacity-90 disabled:opacity-30 ",
     style: {
-      borderColor: C.border
+      padding: "4px 9px",
+      whiteSpace: "nowrap",
+      borderColor: "rgba(255,255,255,.35)",
+      background: "rgba(255,255,255,.12)",
+      color: "#fff"
     }
   }, React.createElement(Redo2, {
     className: "w-3.5 h-3.5"
   })), React.createElement("button", {
     onClick: reloadOrders,
     title: "Re-read the ERP-outFuture tab and pick up any new or changed orders. Your truck assignments are kept.",
-    className: "px-2 py-1 border rounded hover:bg-gray-50",
+    className: "px-2 py-1 border rounded hover:opacity-90 text-xs flex items-center gap-1.5",
     style: {
-      borderColor: C.border
+      padding: "4px 9px",
+      whiteSpace: "nowrap",
+      borderColor: "rgba(255,255,255,.35)",
+      background: "rgba(255,255,255,.12)",
+      color: "#fff"
     }
   }, React.createElement(RefreshCw, {
     className: `w-3.5 h-3.5 ${status === "loading" ? "animate-spin" : ""}`
-  })), React.createElement("button", {
+  }), "Refresh"), React.createElement("button", {
     onClick: resetPlan,
     title: "Start over. Clears every truck assignment on every date, for everyone using this sheet, and puts orders back where the ERP had them. Asks first.",
-    className: "px-2 py-1 border rounded hover:bg-gray-50",
+    className: "px-2 py-1 border rounded hover:opacity-90 text-xs flex items-center gap-1.5",
     style: {
-      borderColor: C.border
+      padding: "4px 9px",
+      whiteSpace: "nowrap",
+      borderColor: "rgba(255,255,255,.35)",
+      background: "rgba(255,255,255,.12)",
+      color: "#fff"
     }
   }, React.createElement(RotateCcw, {
     className: "w-3.5 h-3.5"
-  })), pastDay && React.createElement("button", {
+  }), "Reset"), pastDay && React.createElement("button", {
     onClick: () => setForceUnlock(u => !u),
     title: forceUnlock ? "This past day is unlocked for testing. Click to make it read-only again." : "Testing only: temporarily unlock this already-delivered day so you can press Build Route / Add times against real past data and check a fix. This does NOT change what actually shipped — it only lets you re-run the board's buttons here.",
     className: "px-2.5 py-1 border rounded text-xs font-medium hover:opacity-90",
@@ -4245,9 +4289,11 @@ ${body}`;
     title: "Open a short guide explaining how this board works, in a new tab",
     className: "px-2.5 py-1 border rounded text-xs flex items-center gap-1.5 no-underline",
     style: {
-      borderColor: C.accentDark,
-      color: "#fff",
-      background: C.accent
+      padding: "4px 9px",
+      whiteSpace: "nowrap",
+      borderColor: "#fff",
+      color: C.accentDark,
+      background: "#fff"
     }
   }, React.createElement(HelpCircle, {
     className: "w-3.5 h-3.5"
@@ -4266,10 +4312,13 @@ ${body}`;
     target: "_blank",
     rel: "noopener",
     title: "Open the ERP-outFuture tab in Google Sheets — the orders this board reads. The board never writes to it.",
-    className: "px-2.5 py-1 border rounded text-xs hover:bg-gray-50 flex items-center gap-1.5 no-underline",
+    className: "px-2.5 py-1 border rounded text-xs hover:opacity-90 flex items-center gap-1.5 no-underline",
     style: {
-      borderColor: C.border,
-      color: "#555"
+      padding: "4px 9px",
+      whiteSpace: "nowrap",
+      borderColor: "rgba(255,255,255,.35)",
+      background: "rgba(255,255,255,.12)",
+      color: "#fff"
     }
   }, React.createElement(ExternalLink, {
     className: "w-3.5 h-3.5"
@@ -4278,32 +4327,41 @@ ${body}`;
     target: "_blank",
     rel: "noopener",
     title: "Open the SavedRoutes tab in Google Sheets — one row per order showing which truck it is on and in what order.",
-    className: "px-2.5 py-1 border rounded text-xs hover:bg-gray-50 flex items-center gap-1.5 no-underline",
+    className: "px-2.5 py-1 border rounded text-xs hover:opacity-90 flex items-center gap-1.5 no-underline",
     style: {
-      borderColor: C.border,
-      color: "#555"
+      padding: "4px 9px",
+      whiteSpace: "nowrap",
+      borderColor: "rgba(255,255,255,.35)",
+      background: "rgba(255,255,255,.12)",
+      color: "#fff"
     }
   }, React.createElement(ExternalLink, {
     className: "w-3.5 h-3.5"
   }), "Saved routes"), React.createElement("button", {
     onClick: openPrompt,
     title: "View and edit the routing rules sent to Claude when you press Build Route",
-    className: "px-2.5 py-1 border rounded text-xs hover:bg-gray-50 flex items-center gap-1.5",
+    className: "px-2.5 py-1 border rounded text-xs hover:opacity-90 flex items-center gap-1.5",
     style: {
-      borderColor: C.border,
-      color: "#555"
+      padding: "4px 9px",
+      whiteSpace: "nowrap",
+      borderColor: "rgba(255,255,255,.35)",
+      background: "rgba(255,255,255,.12)",
+      color: "#fff"
     }
   }, React.createElement(Settings, {
     className: "w-3.5 h-3.5"
   }), "Routing rules"), React.createElement("button", {
     onClick: () => window.__lpOpenFeedback && window.__lpOpenFeedback(),
     title: "Tell Mika what works and what does not in this app",
-    className: "px-2.5 py-1 border rounded text-xs hover:bg-gray-50 flex items-center gap-1.5",
+    className: "px-2.5 py-1 border rounded text-xs hover:opacity-90 flex items-center gap-1.5",
     style: {
-      borderColor: C.border,
-      color: "#555"
+      padding: "4px 9px",
+      whiteSpace: "nowrap",
+      borderColor: "rgba(255,255,255,.35)",
+      background: "rgba(255,255,255,.12)",
+      color: "#fff"
     }
-  }, "Give feedback"))), React.createElement("div", {
+  }, "Give feedback"), React.createElement(WhoSlot, null))), React.createElement("div", {
     className: "px-4 py-2 flex items-stretch flex-none border-b",
     style: {
       borderColor: C.borderLight
@@ -4355,7 +4413,8 @@ ${body}`;
       className: "flex-1 min-w-0 border-r border-t border-b py-1.5 px-1 text-center leading-tight",
       style: {
         borderColor: dropHover ? C.accent : C.border,
-        background: dropHover ? "#E8F0F7" : on ? C.accent : "#fff",
+        background: dropHover ? C.tint : on ? C.accent : "#fff",
+        opacity: iso < todayISO && !on ? 0.55 : 1,
         boxShadow: dropHover ? `inset 0 0 0 2px ${C.accent}` : "none"
       }
     }, React.createElement("div", {
@@ -4363,7 +4422,7 @@ ${body}`;
       style: {
         color: on && !dropHover ? "rgba(255,255,255,.85)" : C.muted
       }
-    }, d.toLocaleDateString("en-US", {
+    }, iso === todayISO ? "Today" : d.toLocaleDateString("en-US", {
       weekday: "short"
     })), React.createElement("div", {
       className: "text-sm font-medium",
@@ -4441,8 +4500,12 @@ ${body}`;
   })(), React.createElement("div", {
     className: "flex overflow-x-auto",
     style: {
-      borderTop: `1px solid ${C.borderLight}`,
-      alignItems: "flex-start"
+      alignItems: "flex-start",
+      gap: 10,
+      padding: "10px 12px 12px",
+      background: C.page,
+      flex: "1 1 0", // the columns fill the window; each one scrolls by itself
+      minHeight: 460
     }
   }, lanes.filter(l => l.kind !== "pickup" || stopsIn(idsOf(l.id)).length).map(lane => {
     const isPool = lane.kind === "pool",
@@ -4484,43 +4547,63 @@ ${body}`;
     const legs = isTruck ? mapsLegs(stops, overnightLegInfo(stops, lane.id)) : [];
     return React.createElement("div", {
       key: lane.id,
-      className: "flex-none flex flex-col border-r",
+      className: "flex-none flex flex-col",
       style: {
         width: 300,
-        borderColor: C.border,
-        background: isPool ? "#FAFAFA" : "#fff",
+        maxHeight: "100%",
+        minHeight: 300,
+        border: `1px solid ${C.border}`,
+        borderTop: `4px solid ${isPool ? "#9AA5AE" : C.accent}`,
+        borderRadius: 8,
+        overflow: "hidden",
+        background: C.lane,
+        boxShadow: isPool ? "4px 0 10px rgba(30,45,60,.10)" : "0 1px 3px rgba(30,45,60,.10)",
         ...(isPool ? {
           position: "sticky",
           left: 0,
-          zIndex: 20,
-          boxShadow: "3px 0 6px rgba(0,0,0,.06)"
+          zIndex: 20
         } : null)
       }
     }, React.createElement("div", {
-      className: "px-3 py-2 border-b flex-none",
+      className: "flex-none",
       style: {
-        borderColor: C.border,
-        background: isPool ? "#FAFAFA" : "#fff"
+        padding: "8px 10px 10px",
+        borderBottom: `1px solid ${C.border}`,
+        background: "#fff"
       }
     }, React.createElement("div", {
-      className: "flex items-center justify-between"
-    }, React.createElement("span", {
-      className: "w-10"
-    }), React.createElement("h2", {
-      className: "text-base font-medium text-center truncate",
+      className: "flex items-center gap-2"
+    }, React.createElement("h2", {
+      className: "text-base font-bold truncate",
       style: {
-        color: "#444"
+        color: C.text
       }
-    }, lane.name), isPool ? React.createElement("span", {
-      className: "w-10"
-    }) : React.createElement("span", {
-      className: "flex items-center gap-1"
+    }, lane.name), isTruck && stops.length > 0 && (() => {
+      const {
+        hours: h,
+        days: d
+      } = overnightTripStats(stops, lane.id);
+      const tight = h > DAY_H;
+      return React.createElement("span", {
+        className: "inline-flex items-center gap-1 rounded-full text-xs font-medium",
+        title: tight ? `${h.toFixed(1)} hours of driving and stops — more than one ${DAY_H}-hour day, so it runs over ${d} days` : `${h.toFixed(1)} hours of driving and stops, within a single ${DAY_H}-hour day`,
+        style: {
+          padding: "1px 8px",
+          whiteSpace: "nowrap",
+          background: tight ? "#FBEBE7" : C.tint,
+          color: tight ? "#A8301F" : C.accentDark
+        }
+      }, h.toFixed(1), "h", d > 1 ? ` · ${d} days` : "", stops.some(o => o.overnight) && React.createElement(Moon, {
+        className: "w-3 h-3"
+      }));
+    })(), !isPool && React.createElement("span", {
+      className: "flex items-center gap-1 ml-auto"
     }, React.createElement("button", {
       onClick: () => setCompare({
         lane
       }),
       title: "Compare what the ERP originally had on this truck with what is on it now",
-      className: "w-5 h-5 flex items-center justify-center",
+      className: "w-6 h-6 flex items-center justify-center rounded hover:bg-gray-50",
       style: {
         color: C.muted
       }
@@ -4532,75 +4615,95 @@ ${body}`;
         ...rt
       }),
       title: rt?.text ? "Open the printable route sheet for this truck" : "No route sheet yet — press Build Route first",
-      className: "w-5 h-5 flex items-center justify-center",
+      className: "w-6 h-6 flex items-center justify-center rounded hover:bg-gray-50",
       style: {
-        color: rt?.text ? C.muted : "#DDD"
+        color: rt?.text ? C.accentDark : "#C3CAD0"
       }
     }, React.createElement(Printer, {
       className: "w-4 h-4"
-    })))), isTruck && stops.length > 0 && (() => {
-      const {
-        hours: h,
-        days: d
-      } = overnightTripStats(stops, lane.id);
-      const tight = h > DAY_H;
-      return React.createElement("div", {
-        className: "flex justify-center mt-1.5"
-      }, React.createElement("span", {
-        className: "inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium",
-        title: tight ? `${h.toFixed(1)} hours of driving and stops — more than one ${DAY_H}-hour day, so it runs over ${d} days` : `${h.toFixed(1)} hours of driving and stops, within a single ${DAY_H}-hour day`,
-        style: {
-          background: tight ? "#FDF3F1" : "#E8F0F7",
-          color: tight ? "#A8442F" : C.accentDark,
-          border: `1px solid ${tight ? "#EBC9C0" : "#BBD3E6"}`
-        }
-      }, h.toFixed(1), "h", d > 1 ? ` · ${d} days` : "", stops.some(o => o.overnight) && React.createElement(Moon, {
-        className: "w-3 h-3"
-      })));
-    })(), React.createElement("div", {
-      className: "text-xs text-center mt-1",
+    }))), isPool && React.createElement("span", {
+      className: "text-xs ml-auto",
       style: {
-        color: over && !isPool ? C.red : C.muted
+        color: C.muted
       }
-    }, isPool ? `${racks} racks in backlog` : `${racks}/${cap} racks`, stops.some(o => o.driver) && React.createElement(React.Fragment, null, " · ", stops.find(o => o.driver).driver)), belowCustomers.length > 0 && React.createElement("div", {
-      className: "mt-2 border rounded text-left overflow-hidden",
+    }, `${racks} racks`)), !isPool && React.createElement("div", {
+      className: "flex items-center gap-2 text-xs",
       style: {
-        borderColor: "#C0392B",
-        background: "#fff"
+        color: C.muted,
+        marginTop: 3
+      }
+    }, React.createElement("span", {
+      style: {
+        whiteSpace: "nowrap",
+        color: over ? C.red : C.text,
+        fontWeight: over ? 700 : 500
+      }
+    }, `${racks}/${cap} racks`), React.createElement("span", {
+      "aria-hidden": true,
+      style: {
+        flex: "0 0 54px",
+        height: 5,
+        borderRadius: 3,
+        background: "#DDE3E8",
+        overflow: "hidden"
+      }
+    }, React.createElement("span", {
+      style: {
+        display: "block",
+        height: "100%",
+        width: `${Math.min(100, racks / cap * 100)}%`,
+        background: over ? C.red : C.accent
+      }
+    })), React.createElement("span", {
+      style: {
+        whiteSpace: "nowrap"
+      }
+    }, `${stops.length} order${stops.length === 1 ? "" : "s"}`), stops.some(o => o.driver) && React.createElement("span", {
+      className: "truncate ml-auto",
+      title: stops.find(o => o.driver).driver,
+      style: {
+        color: C.text
+      }
+    }, stops.find(o => o.driver).driver)), belowCustomers.length > 0 && React.createElement("div", {
+      className: "rounded text-xs",
+      style: {
+        marginTop: 7,
+        padding: "4px 8px",
+        background: "#FDF1EE",
+        borderLeft: `3px solid ${C.red}`
       },
       title: "Each customer is checked alone against the minimum order value of its delivery region (order $ before delivery fee). Orders of the same customer on this truck are added together."
     }, React.createElement("div", {
-      className: "px-3 py-1 text-xs font-semibold border-b",
       style: {
-        borderColor: C.border,
-        color: "#333",
-        background: C.band
+        color: "#8a3b2e"
       }
     }, "Customers below region minimum"), belowCustomers.map(c => React.createElement("div", {
       key: c.key,
-      className: "px-3 py-1 text-sm border-b last:border-b-0",
+      className: "flex gap-2",
       style: {
-        background: "#FDECEA",
         color: "#A8301F"
       }
-    }, React.createElement("div", {
-      className: "font-bold truncate"
-    }, c.name, React.createElement("span", {
-      className: "ml-1.5 text-[10px] px-1 rounded font-normal",
+    }, React.createElement("span", {
+      className: "font-bold truncate",
+      title: `${c.name} (${c.region})`
+    }, c.name), React.createElement("span", {
+      className: "ml-auto",
       style: {
-        background: C.chip,
-        color: "#777"
+        whiteSpace: "nowrap"
       }
-    }, c.region)), React.createElement("div", null, money(c.total), " / ", money(c.min), React.createElement("span", {
-      className: "ml-1.5"
-    }, "✗"))))), !isPool && React.createElement("div", {
-      className: "mt-2 space-y-1.5"
+    }, money(c.total), " of ", money(c.min))))), !isPool && React.createElement("div", {
+      style: {
+        marginTop: 8,
+        display: "grid",
+        gap: 6
+      }
     }, React.createElement("button", {
       onClick: () => buildRoute(lane, "optimise"),
       disabled: locked || !stops.length || rt?.state === "working",
       title: locked ? "This day has already been delivered — routes can't be rebuilt" : !stops.length ? "Add orders to this truck first" : "Let AI find the most efficient order for these stops and add arrival times. This CHANGES the order of the cards below. Takes about 10 seconds.",
-      className: "w-full py-2 rounded text-sm font-medium text-white flex items-center justify-center gap-2 disabled:opacity-40",
+      className: "w-full rounded text-sm font-medium text-white flex items-center justify-center gap-2 disabled:opacity-40",
       style: {
+        padding: "6px 0",
         background: C.accent,
         border: `1px solid ${C.accentDark}`
       }
@@ -4608,7 +4711,27 @@ ${body}`;
       className: "w-4 h-4 animate-spin"
     }), "Building route…") : React.createElement(React.Fragment, null, React.createElement(Route, {
       className: "w-4 h-4"
-    }), rt?.state === "done" ? "Rebuild Route (AI order)" : "Build Route (AI order)")), isTruck && (() => {
+    }), rt?.state === "done" ? "Rebuild Route (AI order)" : "Build Route (AI order)")), React.createElement("div", {
+      style: {
+        display: "flex",
+        gap: 6
+      }
+    }, React.createElement("button", {
+      onClick: () => buildRoute(lane, "time"),
+      disabled: locked || !stops.length || rt?.state === "working",
+      title: locked ? "This day has already been delivered" : !stops.length ? "Add orders to this truck first" : "Keep the stops in the exact order you have them and just work out the arrival times. Does NOT change the order of the cards below.",
+      className: "rounded text-xs font-medium flex items-center justify-center gap-1.5 disabled:opacity-40 hover:bg-gray-50",
+      style: {
+        ...laneBtn,
+        flex: "1 1 0",
+        borderColor: C.accent,
+        color: C.accentDark
+      }
+    }, rt?.state === "working" && rt?.mode === "time" ? React.createElement(React.Fragment, null, React.createElement(Loader2, {
+      className: "w-3.5 h-3.5 animate-spin"
+    }), "Timing…") : React.createElement(React.Fragment, null, React.createElement(Clock, {
+      className: "w-3.5 h-3.5"
+    }), "Add times only")), isTruck && (() => {
       const has = !!noteFor(lane.id).trim();
       return React.createElement("button", {
         onClick: () => setNoteEdit({
@@ -4617,39 +4740,51 @@ ${body}`;
         }),
         disabled: locked,
         title: has ? "This truck has a custom instruction the AI follows first. Click to view or edit it." : "Add a one-off instruction for this truck today — e.g. start from the furthest stop, or start from a city instead of Cascade. The AI follows it before the standard rules.",
-        className: "w-full py-1.5 rounded text-sm flex items-center justify-center gap-2 disabled:opacity-40 hover:bg-gray-50",
+        className: "rounded text-xs font-medium flex items-center justify-center gap-1.5 disabled:opacity-40 hover:bg-gray-50",
         style: {
-          border: `1px solid ${has ? C.accent : C.border}`,
-          color: has ? C.accentDark : "#666",
-          background: has ? "#E8F0F7" : "#fff",
-          fontWeight: has ? 500 : 400
+          ...laneBtn,
+          flex: "1 1 0",
+          ...(has ? {
+            borderColor: C.accent,
+            color: C.accentDark,
+            background: C.tint
+          } : null)
         }
       }, React.createElement(MessageSquarePlus, {
-        className: "w-4 h-4"
-      }), has ? "Instruction added ✓" : "Add instruction");
-    })(), React.createElement("button", {
-      onClick: () => buildRoute(lane, "time"),
-      disabled: locked || !stops.length || rt?.state === "working",
-      title: locked ? "This day has already been delivered" : !stops.length ? "Add orders to this truck first" : "Keep the stops in the exact order you have them and just work out the arrival times. Does NOT change the order of the cards below.",
-      className: "w-full py-1.5 rounded text-sm font-medium flex items-center justify-center gap-2 disabled:opacity-40 hover:bg-gray-50",
-      style: {
-        border: `1px solid ${C.accent}`,
-        color: C.accentDark,
-        background: "#fff"
-      }
-    }, rt?.state === "working" && rt?.mode === "time" ? React.createElement(React.Fragment, null, React.createElement(Loader2, {
-      className: "w-4 h-4 animate-spin"
-    }), "Timing…") : React.createElement(React.Fragment, null, React.createElement(Clock, {
-      className: "w-4 h-4"
-    }), "Add times (keep my order)")), isTruck && (() => {
+        className: "w-3.5 h-3.5"
+      }), has ? "Instruction ✓" : "Add instruction");
+    })()), isTruck && (() => {
       // `date` is the board's ISO yyyy-MM-dd — the same form lp_readFeedback() normalizes the
       // sheet's Date column back to, so "already thumbed up?" survives a reload.
       const dateStr = date;
       const noteCount = feedback.filter(f => f.truck === lane.name && String(f.issue || "").trim()).length;
       const thumbedToday = feedback.some(f => f.truck === lane.name && f.date === dateStr && f.thumbsUp);
       return React.createElement("div", {
-        className: "flex gap-1.5"
-      }, React.createElement("button", {
+        style: {
+          display: "flex",
+          gap: 6
+        }
+      }, legs.length <= 1 ? React.createElement("button", {
+        onClick: () => legs[0] && window.open(legs[0], "_blank"),
+      disabled: !legs.length,
+      title: "Open this truck's route in Google Maps in a new tab, in the order shown below",
+        className: "rounded text-xs flex items-center justify-center gap-1.5 hover:bg-gray-50 disabled:opacity-40",
+        style: {
+          ...laneBtn,
+          flex: "1 1 0"
+        }
+      }, React.createElement(ExternalLink, {
+        className: "w-3.5 h-3.5"
+      }), "Open in Maps") : legs.map((u, i) => React.createElement("button", {
+        key: i,
+        onClick: () => window.open(u, "_blank"),
+        title: `Open stops ${i * 9 + 1}–${Math.min((i + 1) * 9, onBoard.length)} in Google Maps. Split into parts because one Maps link holds 9 stops.`,
+        className: "rounded text-xs flex items-center justify-center gap-1 hover:bg-gray-50",
+        style: {
+          ...laneBtn,
+          flex: "1 1 0"
+        }
+      }, "Maps ", i + 1)), React.createElement("button", {
         onClick: () => setFeedbackEdit({
           laneId: lane.id,
           name: lane.name,
@@ -4657,13 +4792,13 @@ ${body}`;
           label: fmtDate(date).toDateString()
         }),
         title: "Write an audit note for this route — what the AI got wrong and what you did to fix it. Saved to the AI Feedback tab for review; it is NOT read by the route builder.",
-        className: "flex-1 py-1.5 rounded text-sm flex items-center justify-center gap-2 hover:bg-gray-50",
+        className: "rounded text-xs flex items-center justify-center gap-1.5 hover:bg-gray-50",
         style: {
-          border: `1px solid ${C.border}`,
-          color: "#666"
+          ...laneBtn,
+          flex: "1 1 0"
         }
       }, React.createElement(ClipboardList, {
-        className: "w-4 h-4"
+        className: "w-3.5 h-3.5"
       }), noteCount > 0 ? `Audit notes (${noteCount})` : "Audit note"), React.createElement("button", {
         onClick: () => !thumbedToday && addFeedback({
           date: dateStr,
@@ -4674,41 +4809,22 @@ ${body}`;
         }),
         disabled: thumbedToday || !stops.length,
         title: thumbedToday ? "Already marked as a good route for this day" : "One click: this route came out right, nothing to fix. Logged to the AI Feedback tab.",
-        className: "px-3 py-1.5 rounded text-sm flex items-center justify-center gap-1.5 hover:bg-gray-50 disabled:cursor-default",
+        className: "rounded text-xs flex items-center justify-center gap-1 hover:bg-gray-50 disabled:cursor-default",
         style: {
-          border: `1px solid ${thumbedToday ? "#2e7d32" : C.border}`,
-          color: thumbedToday ? "#2e7d32" : "#666",
-          background: thumbedToday ? "#EAF5EA" : "#fff",
+          ...laneBtn,
+          flex: "none",
+          padding: "4px 9px",
+          ...(thumbedToday ? {
+            borderColor: "#2e7d32",
+            color: "#2e7d32",
+            background: "#EAF5EA"
+          } : null),
           opacity: !stops.length && !thumbedToday ? 0.4 : 1
         }
       }, React.createElement(ThumbsUp, {
-        className: "w-4 h-4"
-      }), thumbedToday ? "Good ✓" : null));
-    })(), isTruck && React.createElement("div", {
-      className: "flex gap-1.5"
-    }, legs.length <= 1 ? React.createElement("button", {
-      onClick: () => legs[0] && window.open(legs[0], "_blank"),
-      disabled: !legs.length,
-      title: "Open this truck's route in Google Maps in a new tab, in the order shown below",
-      className: "flex-1 py-1.5 border rounded text-xs flex items-center justify-center gap-1.5 hover:bg-gray-50 disabled:opacity-40",
-      style: {
-        borderColor: C.border,
-        color: "#555"
-      }
-    }, React.createElement(ExternalLink, {
-      className: "w-3.5 h-3.5"
-    }), "Open in Maps") : legs.map((u, i) => React.createElement("button", {
-      key: i,
-      onClick: () => window.open(u, "_blank"),
-      className: "flex-1 py-1.5 border rounded text-xs flex items-center justify-center gap-1 hover:bg-gray-50",
-      title: `Open stops ${i * 9 + 1}–${Math.min((i + 1) * 9, onBoard.length)} in Google Maps. Split into parts because one Maps link holds 9 stops.`,
-      style: {
-        borderColor: C.border,
-        color: "#555"
-      }
-    }, React.createElement(ExternalLink, {
-      className: "w-3 h-3"
-    }), "Maps ", i + 1))), rt?.note && React.createElement("div", {
+        className: "w-3.5 h-3.5"
+      }), thumbedToday ? "Good" : null));
+    })(), rt?.note && React.createElement("div", {
       className: "text-[11px]",
       style: {
         color: rt.state === "error" || rt.state === "changed" ? C.red : "#999"
@@ -4768,8 +4884,8 @@ ${body}`;
     }, shown.length, " of ", stops.length)))), React.createElement("div", {
       className: "overflow-y-auto p-2 space-y-2",
       style: {
-        maxHeight: "calc(100vh - 250px)",
-        minHeight: 220,
+        flex: "1 1 auto",
+        minHeight: 120,
         background: active ? "#DEEAF4" : "transparent"
       },
       onDragOver: locked ? undefined : e => {
@@ -4826,29 +4942,24 @@ ${body}`;
       onIgnoreFlags: () => ignoreFlags(noteFlags(o, date, todayISO).map(f => `${o.id}|${f.kind}|${date}`)),
       onMoveToDate: iso => requestMoveToDate(o.id, iso)
     })))), React.createElement("div", {
-      className: "px-3 py-2 border-t",
+      className: "flex-none text-xs",
       style: {
-        borderColor: C.border,
-        background: C.band
+        display: "flex",
+        justifyContent: "space-between",
+        gap: 10,
+        padding: "7px 10px",
+        borderTop: `1px solid ${C.border}`,
+        background: "#fff",
+        color: C.muted
       }
-    }, React.createElement("div", {
-      className: "text-sm leading-snug",
+    }, [["Total racks", racks], ["Value with fee", money(value)], ["Before fee", money(orderTotal)]].map(([k, v]) => React.createElement("div", {
+      key: k
+    }, React.createElement("div", null, k), React.createElement("b", {
       style: {
-        color: "#444"
+        fontSize: 13,
+        color: C.text
       }
-    }, React.createElement("div", null, React.createElement("span", {
-      className: "font-medium"
-    }, "Total Racks"), React.createElement("b", {
-      className: "ml-2"
-    }, racks)), React.createElement("div", null, React.createElement("span", {
-      className: "font-medium"
-    }, "Total Value (with fee)"), " ", React.createElement("b", {
-      className: "ml-2"
-    }, money(value))), React.createElement("div", null, React.createElement("span", {
-      className: "font-medium"
-    }, "Order total (before fee)"), " ", React.createElement("b", {
-      className: "ml-2"
-    }, money(orderTotal))))));
+    }, v)))));
   })), React.createElement(Tooltips, null), sheet && React.createElement(SheetModal, {
     sheet: sheet,
     onClose: () => setSheet(null)
@@ -4897,6 +5008,18 @@ ${body}`;
     onClose: () => setPendingMove(null)
   }));
 }
+// Place in the top bar for the "signed in" text that the page (see the script in the head) creates.
+function WhoSlot() {
+  const ref = useRef(null);
+  useEffect(() => {
+    const who = document.getElementById("lp-who");
+    if (who && ref.current) ref.current.appendChild(who);
+  }, []);
+  return React.createElement("span", {
+    id: "lp-who-slot",
+    ref: ref
+  });
+}
 function Shell({
   children
 }) {
@@ -4904,9 +5027,10 @@ function Shell({
     style: {
       fontFamily: FONT,
       color: C.text,
-      background: "#fff"
+      background: C.page,
+      height: "100vh"
     },
-    className: "min-h-screen flex flex-col text-[14px]"
+    className: "flex flex-col text-[14px]"
   }, React.createElement("style", null, `
         select, input, textarea { font-family: inherit; }
         ::-webkit-scrollbar { width: 10px; height: 10px; }
@@ -5016,13 +5140,16 @@ function OrderCard({
       const r = e.currentTarget.getBoundingClientRect();
       onDragOverCard(e.clientY > r.top + r.height / 2);
     },
-    className: "border rounded px-3 py-2 flex gap-2 " + (locked ? "cursor-default" : "cursor-grab active:cursor-grabbing"),
+    className: "border rounded px-2.5 py-2 flex gap-2 " + (locked ? "cursor-default" : "cursor-grab active:cursor-grabbing"),
     title: hint,
     style: {
-      borderColor: hot ? "#C0392B" : locked ? "#E4E4E4" : C.border,
-      borderWidth: hot ? 2 : undefined,
-      background: hot ? "#FDECEA" : locked ? "#FAFAFA" : "#fff",
-      opacity: dragging ? 0.4 : locked ? 0.65 : 1
+      borderColor: hot ? "#E3B4AB" : locked ? "#E4E4E4" : C.border,
+      borderLeft: `4px solid ${hot ? C.red : isTruck ? C.accent : "#B4BEC6"}`,
+      borderRadius: 6,
+      padding: "8px 8px 8px 10px",
+      background: locked ? "#FAFAFA" : "#fff",
+      boxShadow: "0 1px 2px rgba(30,45,60,.08)",
+      opacity: dragging ? 0.4 : locked ? 0.75 : 1
     }
   }, React.createElement("div", {
     className: "min-w-0 flex-1"
@@ -5042,7 +5169,7 @@ function OrderCard({
     className: "text-[10px] px-1.5 py-0.5 rounded flex-none font-medium inline-flex items-center gap-0.5",
     title: (o.overnightDay || 1) === 1 ? "Day 1 of this overnight run — starts from Cascade Tropicals" : `Day ${o.overnightDay} of this overnight run — starts from the previous day's last stop, not Cascade`,
     style: {
-      background: (o.overnightDay || 1) === 1 ? C.chip : "#E8F0F7",
+      background: (o.overnightDay || 1) === 1 ? C.chip : C.tint,
       color: (o.overnightDay || 1) === 1 ? "#666" : C.accentDark,
       border: (o.overnightDay || 1) === 1 ? "none" : `1px solid ${C.accent}`
     }
@@ -5056,7 +5183,7 @@ function OrderCard({
       color: "#888",
       border: `1px dashed ${C.border}`
     } : {
-      background: "#E8F0F7",
+      background: C.tint,
       color: C.accentDark
     }
   }, time), o.movedFrom && React.createElement("span", {
@@ -5071,14 +5198,14 @@ function OrderCard({
   }))), hot && React.createElement("div", {
     className: "flex items-center gap-2 mt-1 flex-wrap"
   }, belowMin && React.createElement("span", {
-    className: "text-xs px-2 py-0.5 rounded font-bold",
+    className: "text-[11px] px-1.5 py-0.5 rounded font-bold",
     title: "This customer's orders on this truck add up to less than the minimum order value of its delivery region. Other customers are not added in.",
     style: {
       background: "#C0392B",
       color: "#fff"
     }
   }, "Below minimum: " + money(belowMin.total) + " of " + money(belowMin.min)), flagged && React.createElement("span", {
-    className: "text-xs px-2 py-0.5 rounded font-bold",
+    className: "text-[11px] px-1.5 py-0.5 rounded font-bold",
     title: "The notes and the plan do not match. See the red box at the top.",
     style: {
       background: "#C0392B",
@@ -5091,7 +5218,7 @@ function OrderCard({
     },
     draggable: false,
     title: "Keep it as planned and remove this flag",
-    className: "text-xs px-2 py-0.5 border rounded font-medium hover:bg-gray-50",
+    className: "text-[11px] px-1.5 py-0.5 border rounded font-medium hover:bg-gray-50",
     style: {
       borderColor: C.border,
       color: "#555",
@@ -5127,7 +5254,12 @@ function OrderCard({
       color: C.red
     }
   }, " ⚠")), React.createElement("div", {
-    className: "text-[13px] mt-0.5 flex gap-2 items-center"
+    className: "mt-0.5 flex items-center",
+    style: {
+      gap: 7,
+      fontSize: 12,
+      whiteSpace: "nowrap"
+    }
   }, React.createElement("span", {
     style: {
       color: C.accentText
@@ -5147,13 +5279,13 @@ function OrderCard({
       color: C.text
     },
     title: `Customer asked for delivery at ${o.deliveryTime}. Build Route respects this; Optimise All Trucks does not.`
-  }, o.deliveryTime.slice(0, 5)), !o.deliveryTime && o.finishedTime && React.createElement("span", {
+  }, showClock(o.deliveryTime)), !o.deliveryTime && o.finishedTime && React.createElement("span", {
     className: "ml-auto whitespace-nowrap text-[11px]",
     style: {
       color: "#999"
     },
     title: `Testing a past day: ${o.finishedTime} is the time of the finished route. Planning ignores it.`
-  }, "was ", o.finishedTime.slice(0, 5))), notesDiffer ? React.createElement("div", {
+  }, "was ", showClock(o.finishedTime))), notesDiffer ? React.createElement("div", {
     className: "text-xs mt-1 space-y-0.5",
     title: `Order note: ${o.orderNote}\nDelivery note: ${o.deliveryNote}\nThe order note wins.`
   }, React.createElement("div", {
@@ -5282,12 +5414,12 @@ function CompareModal({
       label: "same"
     },
     moved: {
-      bg: "#E8F0F7",
+      bg: C.tint,
       fg: C.accentDark,
       label: "moved"
     },
     added: {
-      bg: "#E8F0F7",
+      bg: C.tint,
       fg: C.accentDark,
       label: "added"
     },
@@ -6161,7 +6293,7 @@ function SheetModal({
     className: "px-4 py-2.5 border-b text-sm flex items-start gap-2",
     style: {
       borderColor: C.border,
-      background: sheet.failed ? "#FDF3F1" : sheet.partial ? "#FFF9E6" : "#E8F0F7",
+      background: sheet.failed ? "#FDF3F1" : sheet.partial ? "#FFF9E6" : C.tint,
       color: sheet.failed ? "#8a2c1c" : sheet.partial ? "#6b5a1e" : C.accentDark
     }
   }, sheet.failed ? React.createElement(React.Fragment, null, React.createElement("b", null, "Route not built."), React.createElement("span", null, sheet.note)) : React.createElement(React.Fragment, null, React.createElement("b", null, "Route built", typeof sheet.stops === "number" ? ` — all ${sheet.stops} stop${sheet.stops === 1 ? "" : "s"} sequenced` : "", "."), React.createElement("span", null, "The cards in the ", sheet.lane.name, " column are now in drive order", sheet.times && Object.keys(sheet.times).length ? " with arrival times" : "", "."))), !sheet.failed && sheet.note && React.createElement("div", {
