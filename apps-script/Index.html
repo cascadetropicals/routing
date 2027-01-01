@@ -4585,6 +4585,7 @@ ${body}`;
       style: {
         marginTop: 8,
         display: "grid",
+        gridTemplateColumns: "minmax(0, 1fr)", // one wide row can never stretch the others
         gap: 6
       }
     }, React.createElement("button", {
@@ -4652,7 +4653,8 @@ ${body}`;
       return React.createElement("div", {
         style: {
           display: "flex",
-          gap: 6
+          flexWrap: "wrap", // long labels go to a second line instead of being cut off
+          gap: 4
         }
       }, legs.length <= 1 ? React.createElement("button", {
         onClick: () => legs[0] && window.open(legs[0], "_blank"),
@@ -4698,6 +4700,7 @@ ${body}`;
           thumbsUp: true
         }),
         disabled: thumbedToday || !stops.length,
+        "aria-label": thumbedToday ? "Marked as a good route" : "Mark as a good route",
         title: thumbedToday ? "Already marked as a good route for this day" : "One click: this route came out right, nothing to fix. Logged to the AI Feedback tab.",
         className: "rounded text-xs flex items-center justify-center gap-1 hover:bg-gray-50 disabled:cursor-default",
         style: {
@@ -4707,13 +4710,13 @@ ${body}`;
           ...(thumbedToday ? {
             borderColor: "#2e7d32",
             color: "#2e7d32",
-            background: "#EAF5EA"
+            background: "#CDE8CE"
           } : null),
           opacity: !stops.length && !thumbedToday ? 0.4 : 1
         }
       }, React.createElement(ThumbsUp, {
         className: "w-3.5 h-3.5"
-      }), thumbedToday ? "Good" : null));
+      })));
     })(), rt?.note && React.createElement("div", {
       className: "text-[11px]",
       style: {
