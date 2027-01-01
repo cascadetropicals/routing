@@ -1083,7 +1083,7 @@ function lp_helpHtml() {
   + '<div class="step"><div class="n">3</div><div>'
   +   '<b>Get arrival times</b>'
   +   '<span><b>Build Route (AI order)</b> — lets AI pick the most efficient order and adds times.</span>'
-  +   '<span><b>Add times (keep my order)</b> — keeps your exact order and just adds times.</span></div></div>'
+  +   '<span><b>Add times only</b> — keeps your exact order and just adds times.</span></div></div>'
 
   + '<div class="step"><div class="n">4</div><div>'
   +   '<b>Press Open in Maps</b>'
@@ -1095,7 +1095,7 @@ function lp_helpHtml() {
   +   '<b>Build Route (AI order)</b><span>Lets AI sort that truck&#39;s stops into the best driving order and adds arrival times. Changes the card order.</span></div></div>'
 
   + '<div class="b"><div class="i p">' + lp_icon('clock') + '</div><div class="d">'
-  +   '<b>Add times (keep my order)</b><span>Keeps the stops in the exact order you set and only works out the arrival times.</span></div></div>'
+  +   '<b>Add times only</b><span>Keeps the stops in the exact order you set and only works out the arrival times.</span></div></div>'
 
   + '<div class="b"><div class="i">' + lp_icon('note') + '</div><div class="d">'
   +   '<b>Add instruction</b><span>A one-off note for that truck and day (e.g. start from the furthest stop). The AI follows it before the standard rules. The app itself applies a start city (Start from Spokane), a departure time (Leave at 5am) and stop times (Ravenna at 7am, First stop at 9am, Airport before 9am). To allow a stop outside its delivery window write it, for example: Wilco is ok to arrive early.</span></div></div>'
@@ -1117,6 +1117,9 @@ function lp_helpHtml() {
 
   + '<div class="b"><div class="i">' + lp_icon('settings') + '</div><div class="d">'
   +   '<b>Routing rules</b><span>The instructions Build Route follows. Editable, and a change applies to everyone.</span></div></div>'
+
+  + '<div class="b"><div class="i t">Give feedback</div><div class="d">'
+  +   '<b>Give feedback</b><span>Tap the thing you mean. The app takes the screenshot, you choose Problem, Idea or Confusing and write a line. Your name is sent with it.</span></div></div>'
 
   + '</div>'
 
@@ -1140,12 +1143,14 @@ function lp_helpHtml() {
   + '</div></body></html>';
 }
 
-// ===== Monthly feedback popup (added 2026-12-05) =====
+// ===== Feedback: monthly popup (2026-12-05) and "tap the thing" (2026-12-31) =====
 // Answers go to the ONE central FEEDBACK tab in the Tech Projects workbook (column B = app name).
 // If that workbook cannot be opened, the answer is kept in this app's own workbook (tab FEEDBACK)
-// so nothing is lost. Every answer is also mailed. No names, emails, devices or times are stored.
+// so nothing is lost. Every answer is also mailed. Feedback is NOT anonymous: the signed-in sender
+// (from the session, never from the browser) is stored in column S and named in the mail.
 var LP_FB_APP = 'AI Routing';
-var LP_FB_VERSION = '2026-12-05';
+var LP_FB_VERSION = '2026-12-31';
+var LP_FB_KINDS = ['Problem', 'Idea', 'Confusing'];
 var LP_FB_CENTRAL_ID = '1yAnIV-9kSs0bNdCszVfXqQInZZMVT9tjtexDld_p3Ek';
 var LP_FB_TAB = 'FEEDBACK';
 var LP_FB_MAIL = 'cttechsupportdev@gmail.com';
@@ -1155,7 +1160,7 @@ var LP_FB_MAX_PHOTO_CHARS = 1100000;
 var LP_FB_MAX_PER_MONTH = 300;
 var LP_FB_FOLDER_NAME = 'App feedback photos';
 var LP_FB_HEADERS = ['Date', 'App', 'Version', 'Language', 'Round', 'Segment', 'Q1 ID', 'Q1 score', 'Q1 note',
-  'Q2 ID', 'Q2 score', 'Q2 note', 'Q3 text', 'Theme', 'Status', 'Reply shown in app', 'Linked change', 'Photos'];
+  'Q2 ID', 'Q2 score', 'Q2 note', 'Q3 text', 'Theme', 'Status', 'Reply shown in app', 'Linked change', 'Photos', 'Sent by'];
 
 function lp_fbClean_(s) {
   s = String(s == null ? '' : s).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '').trim();
@@ -1202,78 +1207,113 @@ function lp_fbOpenTab_(ss) {
   var sh = ss.getSheetByName(LP_FB_TAB);
   if (sh) return sh;
   sh = ss.insertSheet(LP_FB_TAB);
-  sh.getRange(1, 1).setValue('FEEDBACK: answers from the monthly feedback popup of the AI Routing app. Written by the app only, do not edit the answer columns by hand.').setFontWeight('bold');
-  sh.getRange(2, 1).setValue('Nothing identifying is stored: no name, email, device or exact time. Photos or screenshots the sender adds are saved in a Drive folder and linked in column R.');
+  sh.getRange(1, 1).setValue('FEEDBACK: feedback from the AI Routing app. Written by the app only, do not edit the answer columns by hand.').setFontWeight('bold');
+  sh.getRange(2, 1).setValue('Column S shows who sent it. Photos and screenshots are saved in a Drive folder and linked in column R.');
   sh.getRange(3, 1).setValue('You fill Theme, Status, Reply shown in app and Linked change. Scores: 1 = Strongly disagree, 5 = Strongly agree. Every answer is also emailed to ' + LP_FB_MAIL + '.');
   sh.getRange(5, 1, 1, LP_FB_HEADERS.length).setValues([LP_FB_HEADERS]).setFontWeight('bold').setFontColor('#000000').setBackground('#FFFFFF');
   sh.setFrozenRows(5);
   return sh;
 }
 
+/** "Name (email)" of the signed-in person; the name comes from APP ACCESS. */
+function lp_fbSender_() {
+  var email = lp_user_();
+  if (!email) return '';
+  var list = null;
+  try { list = lp_apiAccessList_(); } catch (e) { /* the email alone is enough */ }
+  var name = list && list[email] && list[email].name;
+  return name ? name + ' (' + email + ')' : email;
+}
+
 /**
- * Called by the popup. payload: { q1, q2, text, photos: [base64 JPEG], round }
- * Returns { ok: true } or throws an Error with a plain message.
+ * Called by the page.
+ * Tap feedback:  { kind: Problem | Idea | Confusing, text, where, photos: [base64 JPEG] }
+ * Monthly popup: { q1, q2, text, photos }
+ * Returns { ok: true, mailed: true | false } or throws an Error with a plain message.
  */
 function lp_submitFeedback(payload) {
   payload = payload || {};
-  var q1 = lp_fbScore_(payload.q1), q2 = lp_fbScore_(payload.q2);
-  var text = lp_fbClean_(payload.text);
+  var kind = LP_FB_KINDS.indexOf(payload.kind) >= 0 ? payload.kind : '';
+  var q1 = kind ? '' : lp_fbScore_(payload.q1), q2 = kind ? '' : lp_fbScore_(payload.q2);
+  var said = lp_fbClean_(payload.text);
+  var where = lp_fbClean_(payload.where).substring(0, 200);
   var photos = (payload.photos && payload.photos.length) ? payload.photos : [];
-  if (!q1 && !q2 && !text && !photos.length) throw new Error('Nothing to send.');
+  if (kind && said.length < 3) throw new Error('Please write a few words.');
+  if (!q1 && !q2 && !said && !photos.length) throw new Error('Nothing to send.');
+  var text = kind ? '[' + kind + '] ' + said + (where ? '\nWhere: ' + where : '') : said;
+  var sender = lp_fbSender_();
 
   var tz = 'America/Los_Angeles';
   var now = new Date();
   var day = Utilities.formatDate(now, tz, 'yyyy-MM-dd');
   var month = Utilities.formatDate(now, tz, 'yyyy-MM');
 
-  // identical repeat within a minute is ignored
-  var cache = CacheService.getScriptCache();
-  var digest = Utilities.base64Encode(Utilities.computeDigest(Utilities.DigestAlgorithm.MD5,
-    [q1, q2, text, photos.length].join('|')));
-  if (cache.get('fb_' + digest)) return { ok: true, duplicate: true };
-  cache.put('fb_' + digest, '1', 60);
-
-  // cap per month
-  var props = PropertiesService.getScriptProperties();
-  var capKey = 'FB_COUNT_' + month;
-  var count = Number(props.getProperty(capKey) || 0);
-  if (count >= LP_FB_MAX_PER_MONTH) throw new Error('Too many answers this month.');
-  props.setProperty(capKey, String(count + 1));
-
-  var rowId = Utilities.getUuid().substring(0, 6);
-  var links = [];
-  try { links = lp_fbPhotos_(photos, day, rowId); } catch (e) { Logger.log('Feedback photos failed: ' + e); }
-
-  var row = [day, LP_FB_APP, LP_FB_VERSION, 'en', month, '', 'ease', q1, '', 'helps', q2, '', text, '', 'New', '', '', links.join('\n')];
-
-  var written = false;
+  // One at a time, so a double tap cannot write two rows.
+  var lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  var links = [], written = false;
   try {
-    lp_fbOpenTab_(SpreadsheetApp.openById(LP_FB_CENTRAL_ID));
-    var central = SpreadsheetApp.openById(LP_FB_CENTRAL_ID).getSheetByName(LP_FB_TAB);
-    central.getRange(central.getLastRow() + 1, 1, 1, row.length).setValues([row]);
-    written = true;
-  } catch (e) {
-    Logger.log('Central FEEDBACK failed, using own workbook: ' + e);
-  }
-  if (!written) {
-    var own = lp_fbOpenTab_(lp_ss());
-    own.getRange(own.getLastRow() + 1, 1, 1, row.length).setValues([row]);
+    // An identical repeat within 2 minutes is ignored. Remembered only AFTER saving, so a retry is never lost.
+    var cache = CacheService.getScriptCache();
+    var key = 'fb_' + Utilities.base64Encode(Utilities.computeDigest(Utilities.DigestAlgorithm.MD5,
+      [sender, q1, q2, text, photos.length].join('|'), Utilities.Charset.UTF_8));
+    if (cache.get(key)) return { ok: true, duplicate: true, mailed: true };
+
+    var props = PropertiesService.getScriptProperties();
+    var capKey = 'FB_COUNT_' + month;
+    var count = Number(props.getProperty(capKey) || 0);
+    if (count >= LP_FB_MAX_PER_MONTH) throw new Error('Too many answers this month.');
+
+    var rowId = Utilities.getUuid().substring(0, 6);
+    try { links = lp_fbPhotos_(photos, day, rowId); } catch (e) { console.error('Feedback photos failed: ' + e); }
+    if (links.length < Math.min(photos.length, LP_FB_MAX_PHOTOS)) text += '\n(A picture could not be saved)';
+
+    var row = [day, LP_FB_APP, LP_FB_VERSION, 'en', month, '', 'ease', q1, '', 'helps', q2, '', text, '', 'New', '', '', links.join('\n'), sender];
+    try {
+      var central = lp_fbOpenTab_(SpreadsheetApp.openById(LP_FB_CENTRAL_ID));
+      central.getRange(central.getLastRow() + 1, 1, 1, row.length).setValues([row]);
+      written = true;
+    } catch (e) {
+      console.error('Central FEEDBACK failed, using own workbook: ' + e);
+    }
+    if (!written) {
+      var own = lp_fbOpenTab_(lp_ss());
+      own.getRange(own.getLastRow() + 1, 1, 1, row.length).setValues([row]);
+    }
+    SpreadsheetApp.flush();
+    props.setProperty(capKey, String(count + 1));
+    cache.put(key, '1', 120);
+  } finally {
+    lock.releaseLock();
   }
 
+  // The answer is saved. If the mail fails, the page says so (it used to be hidden in the log).
+  var mailed = false;
   try {
     var low = (q1 && q1 <= 2) || (q2 && q2 <= 2);
-    var subject = (low ? 'LOW SCORE - ' : '') + 'AI Routing feedback ' + day + (links.length ? ' + ' + links.length + ' photo(s)' : '');
-    var body = 'App: ' + LP_FB_APP + ' (' + LP_FB_VERSION + ')\n'
-      + 'The app is easy to use: ' + (q1 || '-') + ' of 5\n'
-      + 'The app helps me do my work: ' + (q2 || '-') + ' of 5\n'
-      + 'Comment: ' + (text || '-') + '\n'
-      + (links.length ? 'Photos:\n' + links.join('\n') + '\n' : '')
-      + 'Saved in: ' + (written ? 'Tech Projects > FEEDBACK' : 'AI Routing workbook > FEEDBACK (central tab could not be opened)');
+    var title = kind ? '[' + kind + '] ' + said.replace(/\s+/g, ' ').substring(0, 60) : 'easy ' + (q1 || '-') + ', helps ' + (q2 || '-');
+    var subject = (low ? 'LOW SCORE - ' : '') + '[' + LP_FB_APP + '] Feedback: ' + title + (links.length ? ' + ' + links.length + ' photo(s)' : '');
+    var body = 'Sent by: ' + (sender || 'unknown') + '\n'
+      + 'Date (Pacific): ' + day + '\n'
+      + 'Version: ' + LP_FB_VERSION + '\n\n'
+      + (kind ? '' : 'The app is easy to use: ' + (q1 || '-') + ' of 5\nThe app helps me do my work: ' + (q2 || '-') + ' of 5\n')
+      + (text || '(no text)') + '\n\n'
+      + (links.length ? 'Photos:\n' + links.join('\n') + '\n\n' : '')
+      + 'Saved in: ' + (written ? 'Tech Projects > FEEDBACK\nhttps://docs.google.com/spreadsheets/d/' + LP_FB_CENTRAL_ID + '/edit' : 'Routing workbook > FEEDBACK (the central tab could not be opened)');
     MailApp.sendEmail(LP_FB_MAIL, subject, body);
+    mailed = true;
   } catch (e) {
-    Logger.log('Feedback mail failed: ' + e);
+    console.error('Feedback mail failed: ' + e);
   }
-  return { ok: true };
+  return { ok: true, mailed: mailed };
+}
+
+/** Run in the editor: checks that feedback can be saved and mailed. Writes no row and sends no mail. */
+function lp_feedbackCheck() {
+  var t = SpreadsheetApp.openById(LP_FB_CENTRAL_ID).getSheetByName(LP_FB_TAB);
+  Logger.log('FEEDBACK tab: ' + (t ? 'ok, last row ' + t.getLastRow() : 'MISSING'));
+  Logger.log('Photo folder: ' + lp_fbFolder_().getName());
+  Logger.log('Mails left today: ' + MailApp.getRemainingDailyQuota());
 }
 
 
