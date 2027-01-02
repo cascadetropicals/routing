@@ -4066,8 +4066,9 @@ ${body}`;
       whiteSpace: "nowrap"
     }
   }, "Outgoing Shipments / Routing"), React.createElement("div", {
-    className: "ml-auto flex items-center gap-2 text-xs flex-wrap",
+    className: "ml-auto flex items-center text-xs flex-wrap",
     style: {
+      gap: 5, // small, so the bar stays on one line from about 1,440 px
       color: "rgba(255,255,255,.85)",
       whiteSpace: "nowrap"
     }
@@ -4251,7 +4252,7 @@ ${body}`;
       background: "rgba(255,255,255,.12)",
       color: "#fff"
     }
-  }, "Give feedback"), React.createElement(WhoSlot, null))), React.createElement("div", {
+  }, "Give feedback"), React.createElement(WhatsNew, null), React.createElement(WhoSlot, null))), React.createElement("div", {
     className: "px-4 py-2 flex items-stretch flex-none border-b",
     style: {
       borderColor: C.borderLight
@@ -4902,6 +4903,58 @@ ${body}`;
   }));
 }
 // Place in the top bar for the "signed in" text that the page (see the script in the head) creates.
+// ===== WHAT'S NEW (2027-01-02) =====
+// At EVERY deploy add one short line on top per change people notice: n = highest n + 1, d = Pacific date.
+// Never reuse or change an old n. Keep 12 lines. The repo is public: no customer or staff names, no amounts.
+const WHATS_NEW = [
+  { n: 5, d: "2026-12-31", t: "Give feedback by tapping the thing you mean" },
+  { n: 4, d: "2026-12-30", t: "Clearer board with truck totals always visible" },
+  { n: 3, d: "2026-12-30", t: "Orders to check can be minimized" },
+  { n: 2, d: "2026-12-30", t: "Move orders on overnight trucks to another day" },
+  { n: 1, d: "2026-12-30", t: "Only delivery orders are shown" }
+];
+const WN_KEY = "lpRoutingWhatsNew"; // own name: all apps share cascadetropicals.github.io
+const WN_TOP = WHATS_NEW[0].n;
+// The highest number this device has seen. First start: only the newest 3 count as new.
+function wnSeen() {
+  try { const v = localStorage.getItem(WN_KEY); return v === null ? WN_TOP - 3 : Number(v) || 0; } catch (e) { return WN_TOP; }
+}
+function WhatsNew() {
+  const h = React.createElement;
+  const [seen, setSeen] = useState(wnSeen);
+  const [list, setList] = useState(null); // number seen before opening, null = closed
+  const btnRef = useRef(null), closeRef = useRef(null);
+  const fresh = WHATS_NEW.filter(u => u.n > seen).length;
+  const open = () => { setList(seen); setSeen(WN_TOP); try { localStorage.setItem(WN_KEY, String(WN_TOP)); } catch (e) {} };
+  const close = () => { setList(null); if (btnRef.current) btnRef.current.focus(); };
+  const shown = list !== null;
+  useEffect(() => {
+    if (!shown) return;
+    if (closeRef.current) closeRef.current.focus();
+    const esc = e => { if (e.key === "Escape") close(); };
+    document.addEventListener("keydown", esc);
+    return () => document.removeEventListener("keydown", esc);
+  }, [shown]);
+  const phone = window.innerWidth < 640;
+  return h(React.Fragment, null,
+    h("button", { ref: btnRef, type: "button", onClick: open, title: "See what has changed in this app",
+      "aria-label": "What's new" + (fresh ? `, ${fresh} ${fresh === 1 ? "update" : "updates"}` : ""),
+      className: "px-2.5 py-1 border rounded text-xs hover:opacity-90 flex items-center gap-1.5",
+      style: { position: "relative", padding: "4px 9px", whiteSpace: "nowrap", borderColor: "rgba(255,255,255,.35)", background: "rgba(255,255,255,.12)", color: "#fff" }
+    }, "What's new", fresh ? h("span", { style: { position: "absolute", top: -7, right: -7, minWidth: 20, height: 20, lineHeight: "16px", padding: "0 4px", borderRadius: 10, border: `2px solid ${C.bar}`, pointerEvents: "none", background: "#2F8F4E", color: "#fff", fontSize: 11, fontWeight: 700, textAlign: "center" } }, fresh) : null),
+    shown ? h("div", { className: "fixed inset-0 flex justify-center", onClick: e => { if (e.target === e.currentTarget) close(); },
+      style: { zIndex: 60, whiteSpace: "normal", background: "rgba(0,0,0,.45)", alignItems: phone ? "flex-end" : "center", padding: phone ? "20px 0 0" : 16 } },
+      h("div", { role: "dialog", "aria-modal": "true", "aria-label": "What's new", className: "bg-white flex flex-col",
+        style: { width: "100%", maxWidth: phone ? "none" : 440, maxHeight: "80vh", color: "#333", borderRadius: phone ? "16px 16px 0 0" : 10, paddingBottom: phone ? "env(safe-area-inset-bottom)" : 0 } },
+        h("div", { className: "flex items-center border-b", style: { padding: "4px 4px 4px 18px", borderColor: C.border } },
+          h("h2", { className: "font-bold flex-1", style: { fontSize: 17 } }, "What's new"),
+          h("button", { ref: closeRef, type: "button", "aria-label": "Close", onClick: close, style: { width: 44, height: 44, fontSize: 22, color: C.muted } }, "×")),
+        h("div", { className: "overflow-y-auto", style: { padding: "0 18px 8px" } },
+          WHATS_NEW.map((u, i) => h("div", { key: u.n, className: "flex", style: { gap: 10, padding: "12px 0", fontSize: 15, lineHeight: 1.4, borderTop: i ? `1px solid ${C.borderLight}` : "none" } },
+            h("span", { "aria-hidden": "true", style: { flex: "none", width: 8, height: 8, marginTop: 7, borderRadius: 4, background: u.n > list ? "#2F8F4E" : "transparent" } }),
+            h("span", { className: "flex-1 min-w-0", style: { fontWeight: u.n > list ? 600 : 400 } }, u.t),
+            h("time", { dateTime: u.d, style: { flex: "none", color: C.muted, fontSize: 13, lineHeight: "21px" } }, fmtDate(u.d).toLocaleDateString("en-US", { month: "short", day: "numeric" }))))))) : null);
+}
 function WhoSlot() {
   const ref = useRef(null);
   useEffect(() => {
@@ -6344,6 +6397,14 @@ async function fbReadFiles(files, have, setPhotos, setMsg, onAdd) {
   }
   if (add.length) setPhotos(p => p.concat(add).slice(0, FB_MAX_PHOTOS));
 }
+// Closes the form a moment after sending. The timer ends with its form, so it can never close the next one.
+function useFbAutoClose(sent, close, ms) {
+  useEffect(() => {
+    if (!sent) return;
+    const t = setTimeout(close, ms);
+    return () => clearTimeout(t);
+  }, [sent]);
+}
 // Escape closes, Tab stays inside the card, pictures can be pasted or dropped.
 function useFbKeys(cardRef, onClose, addFiles) {
   useEffect(() => {
@@ -6386,6 +6447,7 @@ function FeedbackCard({ onClose, onDone, fileRef, addFilesRef }) {
   const [msg, setMsg] = useState("");
   const [sending, setSending] = useState(false);
   const [sent, setSent] = useState(false);
+  useFbAutoClose(sent, onDone, 2200);
   const cardRef = useRef(null);
   const phone = window.innerWidth < 640;
   const mouse = typeof window.matchMedia === "function" && window.matchMedia("(pointer: fine)").matches;
@@ -6409,7 +6471,6 @@ function FeedbackCard({ onClose, onDone, fileRef, addFilesRef }) {
       });
       fbAnswered();
       setSent(true);
-      setTimeout(onDone, 2200);
     } catch (e) {
       setSending(false);
       setMsg("Could not send. Your answer is still here, please try again.");
@@ -6642,6 +6703,7 @@ function PickCard({ start, onClose, onAgain, fileRef, addFilesRef }) {
   const [msg, setMsg] = useState("");
   const [sending, setSending] = useState(false);
   const [sent, setSent] = useState("");
+  useFbAutoClose(sent, onClose, sent.startsWith("Saved") ? 8000 : 2500);
   const cardRef = useRef(null), textRef = useRef(null);
   const phone = window.innerWidth < 640;
   const addFiles = files => fbReadFiles(files, photos.length, setPhotos, setMsg);
@@ -6660,7 +6722,6 @@ function PickCard({ start, onClose, onAgain, fileRef, addFilesRef }) {
       });
       const noMail = r && r.mailed === false;
       setSent(noMail ? "Saved. But the email to Mika could not be sent, please tell him." : "Thank you. This helps us improve the app.");
-      setTimeout(onClose, noMail ? 8000 : 2500);
     } catch (e) {
       setSending(false);
       setMsg("Could not send. Your text is still here, please try again.");
